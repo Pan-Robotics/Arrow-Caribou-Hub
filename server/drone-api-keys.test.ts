@@ -275,7 +275,7 @@ describe("Connection Info Generation", () => {
       `CARIBOU_JOBS_ACK_ENDPOINT=${base}/api/trpc/droneJobs.acknowledgeJob`,
       `CARIBOU_JOBS_COMPLETE_ENDPOINT=${base}/api/trpc/droneJobs.completeJob`,
       `CARIBOU_JOBS_FAIL_ENDPOINT=${base}/api/trpc/droneJobs.failJob`,
-      `FC_WEBSERVER_URL=http://192.168.144.20:8080`,
+      `FC_WEBSERVER_URL=http://192.168.144.10:8080`,
       `FC_LOG_STORE_DIR=/var/lib/caribou/fc_logs`,
     ].join("\n");
   }
@@ -331,7 +331,7 @@ describe("Connection Info Generation", () => {
 
   it("should include FC web server configuration", () => {
     const env = buildEnvSnippet(baseUrl, droneId, apiKey);
-    expect(env).toContain("FC_WEBSERVER_URL=http://192.168.144.20:8080");
+    expect(env).toContain("FC_WEBSERVER_URL=http://192.168.144.10:8080");
     expect(env).toContain("FC_LOG_STORE_DIR=/var/lib/caribou/fc_logs");
   });
 
@@ -384,7 +384,7 @@ describe("DroneConfig .env UI — comprehensive endpoint reference", () => {
 
   it("DroneConfig.tsx envSnippet contains FC web server config", () => {
     const source = fs.readFileSync("./client/src/pages/DroneConfig.tsx", "utf-8");
-    expect(source).toContain("FC_WEBSERVER_URL=http://192.168.144.20:8080");
+    expect(source).toContain("FC_WEBSERVER_URL=http://192.168.144.10:8080");
     expect(source).toContain("FC_LOG_STORE_DIR=/var/lib/caribou/fc_logs");
     expect(source).toContain("ARDUPILOT_WEBSERVER_SETUP.md");
   });

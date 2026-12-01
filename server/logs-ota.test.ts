@@ -812,7 +812,7 @@ describe("ArduPilot net_webserver.lua Setup Guide", () => {
   it("covers FC networking parameters", () => {
     expect(source).toContain("NET_ENABLE");
     expect(source).toContain("NET_IPADDR");
-    expect(source).toContain("192.168.144.20");
+    expect(source).toContain("192.168.144.10");
   });
 
   it("includes verification steps", () => {

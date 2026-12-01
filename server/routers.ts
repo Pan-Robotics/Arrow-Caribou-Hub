@@ -41,6 +41,7 @@ import { broadcastPointCloud, broadcastTelemetry } from "./websocket";
 import type { PointCloudMessage, TelemetryMessage } from "./websocket";
 import { executeParser, validateParserCode } from "./parserExecutor";
 import { extractSchema } from "./schemaExtractor";
+import { missionsRouter } from "./missionsRouter";
 import { createCustomApp, getAllCustomApps, getCustomAppByAppId, installAppForUser, uninstallAppForUser, getUserInstalledApps, updateCustomApp, createAppVersion, getAppVersions, getAppVersion, rollbackAppToVersion, deleteCustomApp } from "./customAppDb";
 import { createDroneJob, getPendingJobsForDrone, acknowledgeJob, completeJob, getAllJobsForDrone, getJobById, createDroneFile, getDroneFile, getDroneFiles, deleteDroneFile } from "./droneJobsDb";
 import {
@@ -55,7 +56,7 @@ import {
   getLatestDiagnostics,
   getDiagnosticsHistory,
 } from "./logsOtaDb";
-import { storagePut, toPublicUrl } from "./storage";
+import { storagePut, storageRead, toPublicUrl } from "./storage";
 import { nanoid } from "nanoid";
 import { gzipSync } from "zlib";
 import { createHash } from "crypto";
@@ -1106,6 +1107,9 @@ export const appRouter = router({
       }),
   }),
 
+  // Mission Planner: plans, templates and flight actions (see server/missionsRouter.ts)
+  missions: missionsRouter,
+
   // Drone job management for two-way communication
   droneJobs: router({
     // Get pending jobs for a drone (called by Pi)
@@ -1223,7 +1227,7 @@ export const appRouter = router({
         // Generate unique file ID
         const fileId = nanoid();
         
-        // For compressed files, add .gz extension for S3 storage
+        // For compressed files, add .gz extension for storage
         // The original filename is preserved in metadata and used when downloading to Pi
         let storageFilename = input.filename;
         if (isCompressed) {
@@ -1233,7 +1237,7 @@ export const appRouter = router({
         
         const storageKey = `drone-files/${input.droneId}/${fileId}-${storageFilename}`;
 
-        // Upload to S3
+        // Write to local storage
         const { url } = await storagePut(
           storageKey,
           buffer,
@@ -1348,7 +1352,7 @@ export const appRouter = router({
         const ext = input.filename.toLowerCase().split(".").pop();
         const format = ext === "log" ? "log" as const : "bin" as const;
 
-        // Upload to S3
+        // Write to local storage
         const fileKey = `flight-logs/${input.droneId}/${nanoid()}-${input.filename}`;
         const { url } = await storagePut(fileKey, buffer, "application/octet-stream");
 
@@ -1420,12 +1424,21 @@ export const appRouter = router({
       .query(async ({ input }) => {
         const log = await getFlightLogById(input.id);
         if (!log) throw new Error("Flight log not found");
-        if (!log.url) throw new Error("Flight log has no file URL");
+        if (!log.storageKey) throw new Error("Flight log has no stored file");
 
-        // Fetch the file from S3
-        const response = await fetch(log.url);
-        if (!response.ok) throw new Error(`Failed to download file: ${response.statusText}`);
-        const buffer = Buffer.from(await response.arrayBuffer());
+        // Read the file from local storage. (log.url is a relative "/files/..."
+        // path, which the server cannot fetch() from itself.)
+        let buffer: Buffer;
+        try {
+          buffer = await storageRead(log.storageKey);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException)?.code;
+          throw new Error(
+            code === "ENOENT"
+              ? "Flight log file not found in local storage"
+              : `Failed to read flight log file: ${code ?? "unknown error"}`
+          );
+        }
 
         // Return as base64 to avoid proxy compression mangling the binary data
         return {
@@ -1540,7 +1553,7 @@ export const appRouter = router({
         const ext = fcLog.filename.toLowerCase().split(".").pop();
         const format = ext === "log" ? "log" as const : "bin" as const;
 
-        // Create a flight log record reusing the same S3 URL (no re-upload)
+        // Create a flight log record reusing the same stored file (no re-upload)
         await createFlightLog({
           droneId: fcLog.droneId,
           filename: fcLog.filename,

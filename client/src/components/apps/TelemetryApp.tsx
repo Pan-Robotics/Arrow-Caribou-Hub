@@ -156,7 +156,7 @@ export default function TelemetryApp() {
           {dronesLoading ? (
             <Loader2 className="animate-spin" size={14} />
           ) : drones && drones.length > 0 ? (
-            <Select value={selectedDrone || undefined} onValueChange={setSelectedDrone}>
+            <Select value={selectedDrone ?? ""} onValueChange={setSelectedDrone}>
               <SelectTrigger className="h-7 w-[160px] text-xs">
                 <SelectValue placeholder="Select drone" />
               </SelectTrigger>

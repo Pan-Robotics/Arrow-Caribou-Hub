@@ -10,8 +10,7 @@ import { nanoid } from "nanoid";
 let _db: ReturnType<typeof drizzle> | null = null;
 
 /**
- * Local single-user mode. Authentication (cloud OAuth) has been removed for the
- * local app; every request is treated as this fixed admin "operator" account.
+ * Local single-user mode. The Hub has no login; every request is treated as this fixed admin "operator" account.
  */
 export const LOCAL_USER_OPEN_ID = "local-admin";
 let _localUser: User | null = null;
@@ -102,7 +101,6 @@ export async function ensureLocalUser(): Promise<User | null> {
 
 /**
  * Return the single local admin operator (cached after first lookup).
- * This replaces the previous OAuth-based per-request user resolution.
  */
 export async function getLocalUser(): Promise<User | null> {
   if (_localUser) return _localUser;
@@ -371,6 +369,9 @@ export async function updateDroneByDroneId(currentDroneId: string, updates: { na
   const newDroneId = updates.droneId || currentDroneId;
   if (updates.droneId && updates.droneId !== currentDroneId) {
     await db.update(apiKeys).set({ droneId: updates.droneId }).where(eq(apiKeys.droneId, currentDroneId));
+    // Missions are operator-authored plans: they follow the drone's new ID.
+    const { missions } = await import("../drizzle/schema");
+    await db.update(missions).set({ droneId: updates.droneId }).where(eq(missions.droneId, currentDroneId));
   }
 
   const result = await db.select().from(drones).where(eq(drones.droneId, newDroneId)).limit(1);
@@ -409,6 +410,9 @@ export async function deleteDrone(droneId: string): Promise<{ deleted: boolean; 
   await db.delete(droneJobs).where(eq(droneJobs.droneId, droneId));
   await db.delete(droneFiles).where(eq(droneFiles.droneId, droneId));
   await db.delete(flightLogs).where(eq(flightLogs.droneId, droneId));
+  // Missions (their waypoints, fences and rally points cascade).
+  const { missions } = await import("../drizzle/schema");
+  await db.delete(missions).where(eq(missions.droneId, droneId));
 
   // Finally delete the drone itself
   await db.delete(drones).where(eq(drones.droneId, droneId));

@@ -76,7 +76,7 @@ If your flight controller uses Ethernet (the most common configuration for compa
 | Parameter | Value | Purpose |
 |---|---|---|
 | `NET_ENABLE` | `1` | Enable the networking stack |
-| `NET_IPADDR0`–`NET_IPADDR3` | e.g., `192.168.144.20` | Static IP address for the FC's Ethernet interface |
+| `NET_IPADDR0`–`NET_IPADDR3` | e.g., `192.168.144.10` | Static IP address for the FC's Ethernet interface |
 | `NET_NETMASK` | `24` | Subnet mask (255.255.255.0) |
 | `NET_GWADDR0`–`NET_GWADDR3` | e.g., `192.168.144.1` | Default gateway (optional for direct Pi connection) |
 
@@ -93,7 +93,7 @@ After completing the setup and rebooting, verify the web server is running by pe
 From the Raspberry Pi, run:
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}" http://192.168.144.20:8080/
+curl -s -o /dev/null -w "%{http_code}" http://192.168.144.10:8080/
 ```
 
 A response of `200` confirms the web server is serving the SD card root. If the connection times out, check the Ethernet cable, IP addresses, and firewall rules.
@@ -103,7 +103,7 @@ A response of `200` confirms the web server is serving the SD card root. If the 
 Verify that the FC's log directory is accessible:
 
 ```bash
-curl -s http://192.168.144.20:8080/mnt/APM/LOGS/
+curl -s http://192.168.144.10:8080/mnt/APM/LOGS/
 ```
 
 This should return an HTML directory listing of `.BIN` and/or `.log` files. The `FCLogSyncer` class parses this HTML listing to discover new log files.
@@ -113,7 +113,7 @@ This should return an HTML directory listing of `.BIN` and/or `.log` files. The 
 Test downloading a specific log file:
 
 ```bash
-curl -s -o /tmp/test_log.BIN http://192.168.144.20:8080/mnt/APM/LOGS/00000001.BIN
+curl -s -o /tmp/test_log.BIN http://192.168.144.10:8080/mnt/APM/LOGS/00000001.BIN
 ls -la /tmp/test_log.BIN
 ```
 
@@ -155,13 +155,13 @@ python3 logs_ota_service.py \
     --drone-id caribou_001 \
     --api-key YOUR_API_KEY \
     --fc-connection serial:///dev/ttyAMA1:921600 \
-    --fc-webserver-url http://192.168.144.20:8080 \
+    --fc-webserver-url http://192.168.144.10:8080 \
     --log-store-dir /var/lib/caribou/fc_logs/
 ```
 
 | Argument | Default | Purpose |
 |---|---|---|
-| `--fc-webserver-url` | `http://192.168.144.20:8080` | URL of the ArduPilot `net_webserver.lua` HTTP server |
+| `--fc-webserver-url` | `http://192.168.144.10:8080` | URL of the ArduPilot `net_webserver.lua` HTTP server |
 | `--log-store-dir` | `/var/lib/caribou/fc_logs/` | Local directory for cached FC log files |
 
 ---
@@ -176,7 +176,7 @@ The GCS messages log (Mission Planner's Messages tab or MAVProxy console) will s
 
 ### Web Server Unreachable
 
-If `curl` to the FC IP times out, verify the physical connection first. For direct Ethernet between the Pi and FC, ensure the cable is connected and both devices have static IPs on the same subnet. Run `ping 192.168.144.20` from the Pi to confirm Layer 3 connectivity. If ping works but HTTP does not, confirm `WEB_ENABLE = 1` and `WEB_BIND_PORT = 8080`, then reboot the FC.
+If `curl` to the FC IP times out, verify the physical connection first. For direct Ethernet between the Pi and FC, ensure the cable is connected and both devices have static IPs on the same subnet. Run `ping 192.168.144.10` from the Pi to confirm Layer 3 connectivity. If ping works but HTTP does not, confirm `WEB_ENABLE = 1` and `WEB_BIND_PORT = 8080`, then reboot the FC.
 
 ### Empty Directory Listing
 
@@ -191,7 +191,7 @@ If log file downloads are significantly slower than expected, try increasing `WE
 If another service on the FC is using port 8080, change `WEB_BIND_PORT` to an alternative (e.g., `8081`) and update the `--fc-webserver-url` argument in the companion script accordingly:
 
 ```bash
---fc-webserver-url http://192.168.144.20:8081
+--fc-webserver-url http://192.168.144.10:8081
 ```
 
 ---

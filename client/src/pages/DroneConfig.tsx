@@ -381,13 +381,38 @@ export default function DroneConfig() {
       (dpHost || "") !== (selectedDroneObj.tailnetHost ?? "") ||
       dpPort !== (selectedDroneObj.streamPort ?? 8765));
 
-  // Derive base URL from current window location
-  const baseUrl = useMemo(() => {
+  // The browser's own origin. Only a fallback: what the drone (CSU / companion
+  // services) must be told is the drone-facing Hub address. A drone on its own
+  // 4G uplink can never reach the operator's localhost or LAN address.
+  const browserOrigin = useMemo(() => {
     if (typeof window !== "undefined") {
       return window.location.origin;
     }
     return "";
   }, []);
+
+  // The Hub reports how it is reachable, best first (configured PUBLIC_BASE_URL,
+  // tailnet HTTPS, tailnet, LAN, loopback). Every address shown for the drone
+  // (Hub Base URL, endpoint list, .env snippet) derives from this one value.
+  const [hubAddressOverride, setHubAddressOverride] = useState<string>("");
+  const hubAddressesQuery = trpc.system.hubAddresses.useQuery(undefined, { refetchInterval: 30_000 });
+  const hubCandidates = hubAddressesQuery.data?.candidates ?? [];
+  const preferredHubUrl = hubCandidates.find((c) => c.kind !== "loopback")?.url ?? browserOrigin;
+  const baseUrl = (hubAddressOverride.trim() || preferredHubUrl).replace(/\/+$/, "");
+  const hubAddressWarning = (() => {
+    try {
+      const host = new URL(baseUrl).hostname;
+      if (host === "localhost" || host === "0.0.0.0" || host.startsWith("127.") || host === "[::1]") {
+        return "This address is the Hub's own loopback; a drone cannot reach it. Pick a tailnet or LAN address.";
+      }
+    } catch {
+      return "Not a valid URL.";
+    }
+    if (hubAddressesQuery.data && !hubAddressesQuery.data.tailnet.online && !hubCandidates.some((c) => c.kind === "configured")) {
+      return "This Hub has no Tailscale identity. A Caribou drone on 4G cannot reach a LAN address; join the Hub to the tailnet (infra/tailscale/setup-hub-tailscale.sh) or set PUBLIC_BASE_URL.";
+    }
+    return null;
+  })();
 
   // Get the first active API key for the .env snippet
   const activeKey = apiKeysList.find((k: any) => k.isActive);
@@ -479,7 +504,7 @@ export default function DroneConfig() {
       `# ─── FC Web Server (ArduPilot net_webserver.lua) ─────────`,
       `# HTTP server running on the flight controller for log access`,
       `# See docs/ARDUPILOT_WEBSERVER_SETUP.md for setup guide`,
-      `FC_WEBSERVER_URL=http://192.168.144.20:8080`,
+      `FC_WEBSERVER_URL=http://192.168.144.10:8080`,
       `# Local cache directory for FC logs synced by FCLogSyncer`,
       `FC_LOG_STORE_DIR=/var/lib/caribou/fc_logs`,
     ];
@@ -977,11 +1002,42 @@ export default function DroneConfig() {
                 <div className="flex items-start gap-3 p-2.5 bg-muted/30 rounded-lg">
                   <Globe className="w-4 h-4 mt-0.5 text-blue-400 shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-muted-foreground">Hub Base URL</p>
+                    <p className="text-xs font-medium text-muted-foreground">Hub Base URL (as seen from the drone)</p>
                     <div className="flex items-center gap-1.5">
                       <code className="text-sm font-mono break-all">{baseUrl}</code>
                       <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" onClick={() => copyToClipboard(baseUrl, "Base URL")}><Copy className="w-3 h-3" /></Button>
                     </div>
+                    {hubCandidates.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1.5">
+                        {hubCandidates.map((c) => (
+                          <Button
+                            key={c.url}
+                            type="button"
+                            size="sm"
+                            variant={baseUrl === c.url ? "default" : "outline"}
+                            className="h-6 text-[11px] font-mono"
+                            title={c.label}
+                            onClick={() => setHubAddressOverride(c.url)}
+                          >
+                            {c.kind === "tailnet-https" || c.kind === "tailnet" ? "tailnet · " : c.kind === "configured" ? "configured · " : c.kind === "lan" ? "LAN · " : ""}
+                            {c.url}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                    <Input
+                      aria-label="Override Hub address"
+                      value={hubAddressOverride}
+                      placeholder={preferredHubUrl}
+                      onChange={(e) => setHubAddressOverride(e.target.value)}
+                      className="mt-1.5 h-7 font-mono text-xs"
+                    />
+                    {hubAddressWarning && (
+                      <div className="mt-1.5 flex items-start gap-2 rounded-md border border-yellow-500/40 bg-yellow-500/5 p-2 text-xs">
+                        <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-yellow-500 shrink-0" />
+                        <span>{hubAddressWarning}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1154,8 +1210,8 @@ export default function DroneConfig() {
                       <div className="flex-1 min-w-0">
                         <p className="text-xs font-medium text-muted-foreground">FC Web Server URL</p>
                         <div className="flex items-center gap-1.5">
-                          <code className="text-xs font-mono break-all">http://192.168.144.20:8080</code>
-                          <Button variant="ghost" size="icon" className="h-5 w-5 shrink-0" onClick={() => copyToClipboard("http://192.168.144.20:8080", "FC Web Server URL")}><Copy className="w-3 h-3" /></Button>
+                          <code className="text-xs font-mono break-all">http://192.168.144.10:8080</code>
+                          <Button variant="ghost" size="icon" className="h-5 w-5 shrink-0" onClick={() => copyToClipboard("http://192.168.144.10:8080", "FC Web Server URL")}><Copy className="w-3 h-3" /></Button>
                         </div>
                         <p className="text-[10px] text-muted-foreground mt-0.5">ArduPilot net_webserver.lua — see setup guide</p>
                       </div>

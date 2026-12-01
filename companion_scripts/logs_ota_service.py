@@ -413,7 +413,7 @@ class FCLogSyncer:
       }
     """
 
-    DEFAULT_FC_WEBSERVER_URL = "http://192.168.144.20:8080"
+    DEFAULT_FC_WEBSERVER_URL = "http://192.168.144.10:8080"
     DEFAULT_LOG_STORE_DIR = "/var/lib/caribou/fc_logs"
     LOGS_PATH = "/mnt/APM/LOGS/"
     MANIFEST_FILE = "manifest.json"
