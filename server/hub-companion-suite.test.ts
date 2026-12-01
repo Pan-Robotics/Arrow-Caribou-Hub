@@ -23,11 +23,14 @@ describe("companion suite serving (cross-platform)", () => {
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "caribou-suite-"));
     // A suite as a Windows checkout without .gitattributes would leave it.
+    // logs_ota_service.py marks the directory as the Caribou companion suite.
+    writeFileSync(join(dir, "logs_ota_service.py"), "#!/usr/bin/env python3\r\nprint('ota')\r\n");
     writeFileSync(join(dir, "installer_common.sh"), "#!/usr/bin/env bash\r\nset -euo pipefail\r\necho ok\r\n");
     writeFileSync(join(dir, "service.py"), "#!/usr/bin/env python3\r\nprint('hi')\r\n");
     writeFileSync(join(dir, "unit.service"), "[Unit]\r\nDescription=x\r\n");
     writeFileSync(join(dir, "blob.bin"), Buffer.from([0x00, 0x0d, 0x0a, 0xff])); // binary: untouched
     writeFileSync(join(dir, ".env"), "API_KEY=secret\r\n"); // never served
+    writeFileSync(join(dir, "caribou-csu.env"), "API_KEY=secret\n"); // per-stack drone env: never served
     process.env.COMPANION_SUITE_DIR = dir;
 
     const app = express();
