@@ -2,7 +2,7 @@
 
 **Version:** April 2026  
 **Author:** Pan Robotics  
-**Status:** Core platform and Logs & OTA pipeline fully implemented; Mission Planner indicated for future development
+**Status:** Core platform, Logs & OTA pipeline and Mission Planner implemented (Mission Planner simulated-FC tested; real-aircraft bench test pending)
 
 ---
 
@@ -172,9 +172,9 @@ A four-tab interface for flight controller log management, over-the-air firmware
 | System Diagnostics | Live CPU, memory, disk, temperature gauges; systemd service status grid; network interface table |
 | Remote Logs | Stream journalctl output from any companion service in a terminal-style viewer |
 
-### 3.8 Mission Planner (Indicated)
+### 3.8 Mission Planner
 
-Autonomous flight mission planning with waypoints, geofencing, and return-to-home. A Leaflet/OpenStreetMap map component (`Map.tsx`) is available in the codebase (also used by Flight Analytics for the GPS ground track). The UI currently shows a "Coming Soon" placeholder.
+Plan, fence, rally and fly ArduPilot missions on a Leaflet/OpenStreetMap map (`client/src/components/apps/mission/`). One shared plan model (`shared/mission/`) handles MAVLink compilation (ArduPilot home slot, auto takeoff/speed/RTL), validation (limits, fence geometry, waypoints vs inclusion/exclusion fences), statistics, QGroundControl `.plan` / ArduPilot `.waypoints` import-export, and survey/perimeter/orbit/spiral patterns + templates. The server (`missionsDb.ts`, `missionsRouter.ts`, migration `0002_mission_planner`) saves plans atomically with a revision guard and drives flight actions through the drone job queue: status changes only on drone-confirmed results; Arm/Start require the FC to hold the exact plan (plan hash), expire after 15 s and are never retried; Pause/RTL are handed out first and RTL cancels queued Arm/Start/Upload. On the drone, the optional `mission-planner` service (`companion_scripts/mission_planner.py`, installed next to `csu.service` by `install_mission_planner.sh`) executes them via MAVSDK 3.17.4 `mission_raw` with read-back verification.
 
 ---
 
@@ -182,7 +182,7 @@ Autonomous flight mission planning with waypoints, geofencing, and return-to-hom
 
 ### 4.1 App Store
 
-A discovery and installation interface for both built-in and custom apps. Built-in apps (Telemetry, Camera Feed, Flight Analytics, Logs & OTA) can be installed or uninstalled with a single click. Mission Planner remains indicated for future development. Custom apps created through the App Builder appear here once published. Per-user installation state is tracked in the `userApps` database table.
+A discovery and installation interface for both built-in and custom apps. Built-in apps (Telemetry, Camera Feed, Flight Analytics, Logs & OTA, Mission Planner) can be installed or uninstalled with a single click. Custom apps created through the App Builder appear here once published. Per-user installation state is tracked in the `userApps` database table.
 
 ### 4.2 App Builder
 
@@ -428,6 +428,6 @@ Authentication operates on two separate planes. **User authentication** is local
 | Pull data plane | **Implemented** | Hub-side outbound subscriber, single-writer control lease, per-payload capability manifest (§6.3); drone-side `HubLink.py` lands with System Unit V1 |
 | Desktop launcher | **Implemented** | One-click `.desktop` launcher boots the server and opens the browser (`pnpm app:install`); `pnpm app` / `app:stop` cross-platform |
 | Packaged releases | **Implemented** | `pnpm package` + tag-triggered GitHub Release workflow attach a runnable tarball |
-| Mission Planner | **Indicated** | Placeholder UI present; Leaflet/OpenStreetMap map component available in codebase |
+| Mission Planner | **Implemented** | Plan/fence/rally/fly; simulated-FC tested, real-aircraft bench test pending |
 | Crosshair Sync | **Indicated** | Hover-linked cursors across Flight Analytics charts |
 | PARM Table View | **Indicated** | Searchable ArduPilot parameter table from DataFlash logs |

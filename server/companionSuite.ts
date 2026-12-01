@@ -159,6 +159,18 @@ export function resolveSuiteFile(dir: string, requested: string): string | null 
 }
 
 export function registerCompanionSuiteRoutes(app: Express) {
+  // No Hub-driven drone installer on Caribou. Answer explicitly (never let the
+  // SPA fallback serve index.html here): `curl …/install.sh | sudo bash`, as in
+  // the Quiver docs, must fail loudly rather than pipe HTML into a root shell.
+  app.get("/companion/install.sh", (_req: Request, res: Response) => {
+    res
+      .status(404)
+      .type("text/plain")
+      .send(
+        "echo 'Caribou Hub has no drone installer: provision the drone with Caribou-System-Unit/Installation/bootstrap_drone.sh' >&2; exit 1\n"
+      );
+  });
+
   app.get("/companion/manifest.json", (_req: Request, res: Response) => {
     const dir = companionSuiteDir();
     if (!dir) {

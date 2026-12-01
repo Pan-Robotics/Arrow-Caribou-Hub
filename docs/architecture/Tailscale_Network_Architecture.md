@@ -86,6 +86,18 @@ exposed to the public internet (no Funnel for control/telemetry).
 - A drone advertises its concrete service endpoints to its hub(s) at registration
   (camera WHEP, telemetry stream, per-payload endpoints) using its **own MagicDNS
   name** — never a public/Funnel URL.
+- **Drone self-registration.** `POST /api/rest/drone/connection`
+  `{api_key, drone_id, ingest_mode: "pull", tailnet_host, stream_port}` sets the
+  drone's pull connection (its API key can only describe its own drone); the Hub
+  reconciles its subscribers immediately and replies with its drone-facing
+  addresses. `GET` on the same path returns the record plus live control state.
+- **Hub self-addressing** (`server/hubAddress.ts`). The Hub reads its own
+  Tailscale identity (MagicDNS name, tailnet IPv4, `tailscale serve` HTTPS
+  mapping; on Windows also via `%ProgramFiles%\Tailscale`, skipping Hyper-V/WSL/
+  VM adapters) and orders candidates configured `PUBLIC_BASE_URL` > tailnet HTTPS
+  > tailnet > LAN > loopback. Firmware/file job URLs and every address Drone
+  Configuration shows for a drone use the first non-loopback candidate, so a
+  drone is never handed the operator's `localhost` (`system.hubAddresses`).
 
 ---
 

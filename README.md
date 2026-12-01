@@ -12,24 +12,29 @@ Caribou Hub is a local-first, self-contained ground station for managing unmanne
 [**Releases**](../../releases) page (built and attached automatically when a
 `v*` tag is pushed — see [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+Each release has one package per desktop platform:
+
+| Desktop | Asset | Install |
+|---|---|---|
+| **Windows 10/11** (x64) | `caribou-hub-<version>-windows.zip` | Extract, then in PowerShell: `pnpm install --prod` and `pnpm app:install` (Start Menu + Desktop shortcuts, windowless `CaribouHub.exe`) |
+| **Linux** (x64) | `caribou-hub-<version>-linux.tar.gz` | `tar xzf …`, then `pnpm install --prod` and `pnpm app:install` (app-launcher entry) |
+
 ```bash
-# 1. Download caribou-hub-<version>.tar.gz from the Releases page, then:
-tar xzf caribou-hub-<version>.tar.gz && cd caribou-hub-<version>
-
-# 2. Install runtime dependencies (compiles the native SQLite driver for your machine)
-pnpm install --prod
-
-# 3a. Linux — install a clickable desktop launcher, then click "Caribou Hub"
-pnpm app:install
-# 3b. Or, any platform — start the server and open it in your browser
-pnpm app
+# Linux example
+tar xzf caribou-hub-<version>-linux.tar.gz && cd caribou-hub-<version>-linux
+pnpm install --prod     # compiles the native SQLite driver for this machine
+pnpm app:install        # clickable "Caribou Hub" launcher
+pnpm app                # or: start the server and open it in your browser
 ```
 
-A release tarball is the prebuilt app (`dist/`), the DB migrations, and the
-launcher scripts — no cloud account, no database server. First run creates
-`./data` (embedded SQLite + file storage) and serves on http://localhost:3000.
-Prerequisites: **Node.js 22+** and **pnpm**. To build a release locally, run
-`pnpm package` (writes `release/caribou-hub-<version>.tar.gz`).
+A release package is the prebuilt app (`dist/`), the DB migrations, the
+launcher scripts for that platform and the drone-side stacks the Hub serves
+(`companion_scripts/`) — no cloud account, no database server. First run
+creates `./data` (embedded SQLite + file storage) and serves on
+http://localhost:3000. Each package is smoke-tested in CI on its own OS
+(extract → `pnpm install --prod` → launch → probe → stop) before publishing.
+Prerequisites: **Node.js 22+** and **pnpm**. To build locally:
+`pnpm package:linux` / `pnpm package:windows`, then `node scripts/smoke-release.mjs`.
 
 For development from source, see [Getting Started](#getting-started).
 
@@ -201,9 +206,14 @@ Four-tab interface for remote flight controller management and companion compute
 
 Administration panel for managing drones and connectivity. Register drones, generate and manage API keys, run multi-endpoint connection tests with latency reporting, upload files for drone delivery, view job history, and generate ready-to-use Python relay configuration snippets.
 
-### Mission Planner (Planned)
+### Mission Planner
 
-Autonomous flight mission planning with waypoints. A Leaflet/OpenStreetMap map component is available in the codebase (also used by Flight Analytics for the GPS ground track); the UI shows a placeholder.
+Plan, fence, rally and fly ArduPilot missions from the Hub (Leaflet/OpenStreetMap):
+
+- **Plan** — waypoints, inclusion/exclusion fences and rally points on the map; survey, perimeter, orbit and spiral patterns; templates; undo/redo; QGroundControl `.plan` and ArduPilot `.waypoints` import/export; validation against the fences and limits.
+- **Fly** — Upload, Arm, Start, Pause and RTL, executed on the drone by the optional `mission-planner` service (`companion_scripts/install_mission_planner.sh`, see [Companion Computer Setup](#companion-computer-setup)).
+- **Safety** — mission status changes only when the drone confirms; uploads are verified by reading the mission back; Arm and Start run only if the FC holds the exact plan on screen, expire after 15 s and are never retried; Start is refused unless the vehicle is armed; Pause and RTL jump the queue and RTL cancels queued Arm/Start/Upload.
+- **Status** — tested against a simulated FC only; it needs a bench test on a real Caribou before field use. Requires ArduCopter `AUTO_OPTIONS` to include 2 and a dedicated MAVLink link for the service.
 
 ---
 
@@ -264,6 +274,9 @@ A polling-based job queue pushes tasks to the companion computer. Jobs follow a 
 | `upload_file` | Download a file from local storage to a target path on the Pi | `raspberry_pi_client.py` |
 | `update_config` | Update configuration files | `raspberry_pi_client.py` |
 | `restart_service` | Restart a systemd service | `raspberry_pi_client.py` |
+| `upload_mission` | Write mission + fence + rally to the FC, verify by read-back | `mission_planner.py` |
+| `arm_vehicle` / `start_mission` | Arm; start AUTO only if armed and holding the expected plan (expire in 15 s, never retried) | `mission_planner.py` |
+| `pause_mission` / `rtl` | Hold / return to launch (priority; RTL cancels queued flight actions) | `mission_planner.py` |
 | `scan_fc_logs` | List FC log files — reads from local cache (instant) or on-demand HTTP listing from FC `net_webserver.lua`, MAVFTP fallback | `logs_ota_service.py` |
 | `download_fc_log` | Download FC log — serves from local cache, or on-demand HTTP download from FC `net_webserver.lua`, MAVFTP fallback; uploads to the Hub's local storage via multipart (preferred) or base64 | `logs_ota_service.py` |
 | `flash_firmware` | Flash firmware to FC via MAVFTP with stage monitoring | `logs_ota_service.py` |
@@ -370,12 +383,14 @@ Socket.IO handles all real-time data distribution using room-based routing.
 | `fcLogs` | `list`, `get`, `requestScan`, `requestDownload`, `sendToAnalytics`, `delete` | FC log scanning, download, download-to-PC, and cross-app transfer |
 | `firmware` | `list`, `get`, `upload`, `requestFlash` | Firmware upload and flash management |
 | `diagnostics` | `latest`, `history` | System diagnostics queries |
+| `missions` | `list`, `get`, `create`, `save`, `duplicate`, `delete`, `templates`, `upload`, `arm`, `start`, `pause`, `rtl`, `jobs` | Mission Planner plans and flight actions |
+| `system` | `health`, `hubAddresses` | Hub health; how a drone can reach this Hub (tailnet first) |
 
 ---
 
 ## Database Schema
 
-Fifteen tables organized across five domains.
+Twenty tables organized across six domains.
 
 | Table | Purpose |
 |---|---|
@@ -399,6 +414,10 @@ Fifteen tables organized across five domains.
 | `userApps` | Per-user app installations |
 | `appVersions` | App version history for rollback |
 | `appData` | Parsed payload storage for custom apps |
+| **Mission Planner** | |
+| `missions` | Plans per drone (settings, revision guard, uploaded plan hash, status) |
+| `missionWaypoints` / `missionFences` / `missionRallyPoints` | Plan items (cascade with the mission) |
+| `missionTemplates` | Reusable waypoint templates |
 
 ---
 
@@ -408,7 +427,9 @@ Fifteen tables organized across five domains.
 
 - Node.js 22+
 - pnpm package manager
-- Python 3.11+ (only for the custom-app parser sandbox; optional otherwise)
+- Python 3.11+ (only for the custom-app parser sandbox; optional otherwise).
+  On Windows the Hub finds it via the `py -3` launcher or `python` on PATH
+  (Microsoft Store stubs are skipped); `CARIBOU_PYTHON` overrides the search.
 
 No database server or cloud account is required — the Hub uses an embedded
 SQLite database and local file storage, both created automatically on first run.
@@ -455,10 +476,20 @@ pnpm app        # build-if-needed, start the server, open the browser
 pnpm app:stop   # stop the running instance
 ```
 
+On **Windows**, `pnpm app:install` adds **Caribou Hub** to the Start Menu and
+Desktop. The shortcut runs `CaribouHub.exe`, a windowless launcher compiled
+locally with the in-box .NET Framework compiler (no download, no SmartScreen
+prompt); `pnpm app:exe` rebuilds it and `scripts\caribou-hub.cmd` is the
+fallback. Allow Node through Windows Firewall on **Private networks** so the
+drone can reach the Hub.
+
 Behavior/notes:
 
-- Uses a Chromium/Chrome **app window** if one is installed (looks native),
-  otherwise opens your default browser via `xdg-open`.
+- Uses a Chromium/Chrome/Edge **app window** if one is installed (looks native),
+  otherwise opens your default browser.
+- One checkout is one Hub: a click never starts a second server over the same
+  `./data`; it opens the running one. A click after `git pull` rebuilds first
+  (`CARIBOU_NO_BUILD=1` opts out).
 - Port via `CARIBOU_PORT` (default `3000`); set `CARIBOU_NO_BROWSER=1` to start
   headless. Logs go to `data/hub.log`, pid to `data/hub.pid`.
 - This runs the **production** build and shares `./data` with it. Don't run it at
@@ -475,13 +506,18 @@ All configuration is optional — see [`.env.example`](.env.example). Copy it to
 | `PORT` | `3000` | Port the Hub listens on (auto-bumps if busy) |
 | `DATABASE_URL` | `./data/caribou.db` | SQLite file path (or `file:`/`sqlite:` URL) |
 | `STORAGE_DIR` | `./data/storage` | Directory for uploaded files |
-| `PUBLIC_BASE_URL` | request host | Absolute base URL drones use to fetch files (set to the Hub's LAN/Tailscale address for multi-host setups) |
+| `PUBLIC_BASE_URL` | drone-facing address | Absolute base URL drones use to fetch files; when unset the Hub uses the request host unless it is localhost, else its own tailnet address |
+| `HOST` | `0.0.0.0` | Bind address (`127.0.0.1` restricts the Hub to this machine) |
+| `CARIBOU_PYTHON` | auto | Python 3 interpreter for the parser sandbox |
 
 ### Accessing the Hub from other devices
 
 `pnpm dev`/`pnpm start` listen on all interfaces, so the Hub is reachable on the
-LAN at `http://<hub-ip>:3000`. For companion computers (drones) to download
-files queued in jobs, set `PUBLIC_BASE_URL` to that reachable address.
+LAN at `http://<hub-ip>:3000`. The Hub works out how a drone can reach it
+(tailnet MagicDNS name first, then LAN; never `localhost`) and uses that for
+firmware/file job URLs and for every address shown in **Drone Configuration**
+(Hub Base URL, endpoint list, `.env` snippet), where the candidates are offered
+as one-click choices with an override. Set `PUBLIC_BASE_URL` to pin it.
 
 **Remote access (drones in the field, over 4G).** Drones and Hubs are never on
 the same network in production, so Caribou uses a **Tailscale mesh**: every Hub
@@ -493,7 +529,29 @@ setup scripts.
 
 ### Companion Computer Setup
 
-Each companion script has a dedicated install script. Run on the Raspberry Pi:
+Caribou drones are provisioned by the
+[Caribou System Unit](https://github.com/Pan-Robotics/Caribou-System-Unit)
+(`Installation/bootstrap_drone.sh`: Tailscale join, `csu.service` with HubLink
+on `:8765`, CAN). Then, in Drone Configuration, set the drone's Data Plane to
+**Pull** with its MagicDNS name. A drone can also register that itself with
+`POST /api/rest/drone/connection` (its own API key).
+
+Optional drone-side stacks run in parallel to `csu.service`; each needs its own
+MAVLink endpoint from the Pixhawk (`csu` `:14540`, `logs-ota` `:14550`,
+`mission-planner` `:14560`):
+
+```bash
+# Mission Planner (Upload/Arm/Start/Pause/RTL); own venv with mavsdk==3.17.4,
+# inherits DRONE_ID/API_KEY from ~/caribou-csu.env, writes ~/caribou-mission.env
+sudo ./install_mission_planner.sh
+```
+
+The Hub serves its current copies of these files read-only over the tailnet:
+`GET /companion/manifest.json` (SHA-256 per file) and
+`GET /companion/files/<name>` (always LF). There is deliberately no
+`/companion/install.sh` on Caribou.
+
+The legacy per-service installers (Raspberry Pi companion) remain:
 
 ```bash
 # Hub client (job queue poller)
@@ -531,8 +589,8 @@ Each installer prompts for the Hub URL, drone ID, API key, and service-specific 
 | Drone Job Queue (Hub → Pi) | **Implemented** |
 | Remote access over Tailscale (push + pull data plane) | **Implemented** |
 | Single-writer control lease + per-payload command manifest | **Implemented** |
-| One-click desktop launcher + packaged releases | **Implemented** |
-| Mission Planner | **Planned** |
+| One-click desktop launcher + packaged releases (Windows + Linux) | **Implemented** |
+| Mission Planner (plan, fence, rally, fly) | **Implemented** — simulated-FC tested; bench test on a real Caribou pending |
 
 ---
 

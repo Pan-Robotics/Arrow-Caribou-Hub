@@ -1,6 +1,6 @@
 # Caribou Hub — Companion Services Reference
 
-**Version:** May 2026
+**Version:** December 2026
 **Author:** Pan Robotics
 
 This document covers all Python companion scripts, systemd services, and install scripts that run on the Raspberry Pi companion computer. Each service handles a specific data pipeline between the drone hardware and the Caribou Hub web server.
@@ -16,6 +16,7 @@ This document covers all Python companion scripts, systemd services, and install
 | Logs & OTA | `logs_ota_service.py` | `logs-ota.service` | `install_logs_ota.sh` | FC log download, OTA firmware flash, diagnostics, remote log streaming |
 | Camera Stream | `camera_stream_service.py` | `camera-stream.service` | `install_camera_services.sh` | go2rtc lifecycle management, Tailscale funnel, Hub stream registration with heartbeat |
 | HubLink *(reference, Phase B)* | `hublink_service.py` | — | — | Drone-side tailnet **WebSocket stream service**: the Hub pulls telemetry from it and (holding the single-writer **control lease**) sends commands — inverts the push forwarder. Reference impl; productionised when System Unit V1 lands. See [Caribou_Drone_Stream_Protocol.md](../docs/architecture/Caribou_Drone_Stream_Protocol.md) |
+| Mission Planner | `mission_planner.py` | `mission-planner.service` | `install_mission_planner.sh` | Executes Hub Mission Planner jobs on the FC: upload (mission + fence + rally, read-back verified), arm, start, pause, RTL. See [§4a](#4a-mission-planner-mission_plannerpy) |
 
 The first four services are the current production (push) data path — they POST to
 the Hub. **HubLink** is the Tailscale Phase B pull counterpart: the Hub opens an
@@ -132,6 +133,14 @@ UPDATE_RATE=2               # Hz
 ### REST Endpoint
 
 `POST /api/rest/telemetry/ingest` with JSON body containing `api_key`, `drone_id`, and telemetry fields (attitude, position, gps, battery, uavcan_battery).
+
+### DroneCAN node
+
+The forwarder joins the bus as node `UAVCAN_NODE_ID` (default **111**, reserved
+for it) and advertises `MODE_OPERATIONAL`. PyDroneCAN otherwise reports
+`MODE_INITIALIZATION` forever, which ArduPilot treats as unhealthy
+(`PreArm: DroneCAN: Node 111 unhealthy!` blocks arming). An ID that collides
+with a per-arm BMS (10–15) or ESC (20–25) node is refused.
 
 ---
 
@@ -297,6 +306,56 @@ Startup order: `go2rtc` → `tailscale-funnel` → `camera-stream`
 | go2rtc API | 1984 | HTTP | localhost |
 | go2rtc WebRTC | 8555 | UDP | 0.0.0.0 (for ICE) |
 | Tailscale Funnel | 443 | HTTPS | Public internet |
+
+---
+
+## 4a. Mission Planner (`mission_planner.py`)
+
+### Overview
+
+Executes the Hub's Mission Planner jobs on the flight controller with the
+legacy MAVSDK 3.17.4 `mission_raw` API. The Hub compiles every MAVLink item
+(`shared/mission/plan.ts`); this service bounds-checks, numbers and writes them.
+
+| Job | Behaviour |
+|---|---|
+| `upload_mission` | Writes the mission, fence and rally stores, then reads the mission back and confirms the FC holds exactly what was sent |
+| `arm_vehicle` | Arms (FC pre-arm checks still apply) |
+| `start_mission` | Re-reads the FC mission, refuses unless it is the plan being started and the vehicle is armed, then switches to AUTO |
+| `pause_mission` | Hold position (priority) |
+| `rtl` | Return to launch (priority; cancels an upload in progress) |
+
+Flight actions expire on the Hub within 15 s and are never retried, so a
+command that sat in a queue cannot fire late. Pause and RTL are claimed as soon
+as they are seen, even during an upload; other jobs run one at a time.
+
+### Installation (Caribou System Unit)
+
+Optional and parallel to `csu.service`, like the Logs & OTA and camera stacks:
+
+```bash
+sudo ./install_mission_planner.sh            # or CARIBOU_NONINTERACTIVE=1 HUB_URL=... for unattended
+sudo ./install_mission_planner.sh --uninstall
+```
+
+- Inherits `DRONE_ID` / `API_KEY` from `~/caribou-csu.env`; writes
+  `~/caribou-mission.env` (mode 0600) with `HUB_URL`, `MISSION_FC_CONNECTION`,
+  `MISSION_POLL_INTERVAL`, `ALLOW_INSECURE_HUB`.
+- Own venv at `~/caribou-mission/.venv` with `mavsdk==3.17.4` pinned
+  (`requirements-mission.txt`); the CSU venv is never changed.
+- Plain HTTP is accepted only to a tailnet/private Hub address; a public HTTP
+  Hub is refused.
+- Runs `mission_planner.py --check` as the service user before installing the unit.
+
+### FC prerequisites
+
+| Parameter | Value | Why |
+|---|---|---|
+| `NET_P3_TYPE` / `NET_P3_PORT` / `NET_P3_IP0..3` | `2` / `14560` / the CM5 (`192.168.144.15`) | A MAVLink link no other service holds (csu `:14540`, logs-ota `:14550`) |
+| `AUTO_OPTIONS` | includes `2` | Take off in AUTO without raising throttle |
+| `DISARM_DELAY` | as configured | Start the mission within this many seconds of arming |
+
+**Status:** tested against a simulated FC only; bench-test on a real Caribou before field use.
 
 ---
 
