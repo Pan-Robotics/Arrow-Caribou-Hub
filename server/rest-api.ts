@@ -47,7 +47,7 @@ const lastScans = new Map<string, PointCloudMessage>();
 // In-memory registry for active WebRTC stream URLs from companion computers
 // Maps droneId -> { webrtcUrl, registeredAt, droneId }
 export interface WebRTCStreamEntry {
-  webrtcUrl: string;      // e.g. "https://quiver.tail1234.ts.net/api/webrtc?src=camera"
+  webrtcUrl: string;      // e.g. "https://caribou.tail1234.ts.net/api/webrtc?src=camera"
   registeredAt: number;   // Unix timestamp ms
   droneId: string;
 }
@@ -616,7 +616,7 @@ router.post("/flightlog/upload", async (req: Request, res: Response) => {
  * {
  *   api_key: string,
  *   drone_id: string,
- *   webrtc_url: string  (e.g. "https://quiver.tail1234.ts.net/api/webrtc?src=camera")
+ *   webrtc_url: string  (e.g. "https://caribou.tail1234.ts.net/api/webrtc?src=camera")
  * }
  */
 router.post("/camera/stream-register", async (req: Request, res: Response) => {

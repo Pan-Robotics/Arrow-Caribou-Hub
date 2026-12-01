@@ -383,6 +383,36 @@ describe("DroneSubscriberManager", () => {
     expect(h.sockets).toHaveLength(2); // reconnected rather than parked
   });
 
+  it("survives close() re-firing error synchronously while still connecting (Node 22 undici)", async () => {
+    // Regression: on Node 22, WebSocket.close() while CONNECTING synchronously
+    // dispatches another `error`. handleError -> close() -> error -> handleError
+    // recursed until the stack overflowed and the reconnect was never armed, so a
+    // drone that was unreachable at Hub start was never retried.
+    const h = makeHarness();
+    h.setDrones([droneA]);
+    await h.manager.start();
+    const s = h.sockets[0];
+    let reentrant = 0;
+    // Emulate undici: closing a CONNECTING socket re-fires onError immediately.
+    const closeWithReentry = () => {
+      reentrant++;
+      if (reentrant < 50) s.handlers.onError(new Error("ECONNREFUSED (re-fired by close)"));
+      s.closed = true;
+    };
+    (h.manager as any).connections.get("A").socket.close = closeWithReentry;
+
+    expect(() => s.handlers.onError(new Error("ECONNREFUSED"))).not.toThrow();
+    expect(h.manager.status()[0].reconnectAttempts).toBe(1);
+    expect(h.scheduled.filter((t) => !t.cancelled)).toHaveLength(1);
+
+    // The retry actually happens, and a late event from the dead socket is ignored.
+    expect(h.runNextScheduled()).toBe(true);
+    expect(h.sockets).toHaveLength(2);
+    s.handlers.onClose(1006, "late close from the first socket");
+    expect(h.manager.status()[0].reconnectAttempts).toBe(1);
+    expect(h.scheduled.filter((t) => !t.cancelled)).toHaveLength(0);
+  });
+
   it("dedupes a coincident error+close into a single reconnect attempt", async () => {
     const h = makeHarness();
     h.setDrones([droneA]);

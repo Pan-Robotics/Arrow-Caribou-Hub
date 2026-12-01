@@ -38,17 +38,22 @@ TAGS="tag:hub,tag:hub-${OPERATOR}"
 HOSTNAME_ARG=()
 [[ -n "$HOSTNAME_OVERRIDE" ]] && HOSTNAME_ARG=(--hostname "$HOSTNAME_OVERRIDE")
 
-# 1. Install Tailscale if missing
+# 1. Tailscale must already be installed from the official signed repository
+#    (this script never pipes a remote installer into a root shell).
 if ! command -v tailscale >/dev/null 2>&1; then
-  echo "[setup] Installing Tailscale..."
-  curl -fsSL https://tailscale.com/install.sh | sh
+  echo "ERROR: Tailscale is not installed. See https://tailscale.com/kb/1031/install-linux" >&2
+  exit 1
 fi
 
-# 2. Join the tailnet with the hub tags
-echo "[setup] Bringing Tailscale up with tags: ${TAGS}"
-UP_ARGS=(--advertise-tags="${TAGS}" "${HOSTNAME_ARG[@]}")
-[[ -n "$AUTHKEY" ]] && UP_ARGS+=(--authkey "$AUTHKEY")
-tailscale up "${UP_ARGS[@]}"
+# 2. Join the tailnet with the hub tags (an already-connected host is kept as is)
+if tailscale status >/dev/null 2>&1; then
+  echo "[setup] Tailscale already connected on this host; not re-running 'tailscale up'."
+else
+  echo "[setup] Bringing Tailscale up with tags: ${TAGS}"
+  UP_ARGS=(--advertise-tags="${TAGS}" "${HOSTNAME_ARG[@]}")
+  [[ -n "$AUTHKEY" ]] && UP_ARGS+=(--authkey "$AUTHKEY")
+  tailscale up "${UP_ARGS[@]}"
+fi
 
 # 3. Expose the Hub on the tailnet over HTTPS (proxy 443 -> local Hub port)
 echo "[setup] Configuring tailscale serve -> http://127.0.0.1:${HUB_PORT}"

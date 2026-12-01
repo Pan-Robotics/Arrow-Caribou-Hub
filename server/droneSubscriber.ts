@@ -236,6 +236,7 @@ class DroneStreamConnection {
   // True once the current socket attempt's failure has been handled, so a
   // coincident error+close pair only schedules one reconnect. Reset per attempt.
   private attemptSettled = false;
+  private attemptSeq = 0;
 
   // ── Control lease (Phase B2) ──
   private controlState: ControlState = "none";
@@ -322,14 +323,19 @@ class DroneStreamConnection {
   private open() {
     if (this.stopped) return;
     this.attemptSettled = false;
+    // Events are bound to this attempt: a late `close`/`error` from a previous
+    // socket (undici can deliver them after we have already moved on) must not
+    // settle, or re-fail, the attempt that replaced it.
+    const attempt = ++this.attemptSeq;
+    const current = () => attempt === this.attemptSeq;
     this.state = this.reconnectAttempts === 0 ? "connecting" : "reconnecting";
     const protocols = [STREAM_SUBPROTOCOL, `bearer.${this.config.token}`];
     try {
       this.socket = this.deps.socketFactory(this.url, protocols, {
-        onOpen: () => this.handleOpen(),
-        onMessage: (data) => this.handleMessage(data),
-        onClose: (code, reason) => this.handleClose(code, reason),
-        onError: (err) => this.handleError(err),
+        onOpen: () => { if (current()) this.handleOpen(); },
+        onMessage: (data) => { if (current()) this.handleMessage(data); },
+        onClose: (code, reason) => { if (current()) this.handleClose(code, reason); },
+        onError: (err) => { if (current()) this.handleError(err); },
       });
     } catch (err) {
       // Synchronous factory failure — handleError drives the reconnect.
@@ -614,19 +620,25 @@ class DroneStreamConnection {
 
   private handleError(err: unknown) {
     this.lastError = err instanceof Error ? err.message : String((err as any)?.message ?? err);
-    if (this.stopped) return;
+    if (this.stopped || this.attemptSettled) return;
     // A WebSocket "error" event always signals connection failure. The browser/
     // undici spec is meant to follow it with a "close", but undici does NOT
     // reliably emit `close` for failures during the opening handshake — which
     // would otherwise leave this connection parked in "connecting" forever with
     // no backoff retry. Drive the failure path directly; failAttempt() dedupes
     // if a real "close" does follow.
+    //
+    // Order matters: settle (and arm the reconnect timer) BEFORE closing the
+    // socket. On Node 22 undici, close() while still CONNECTING synchronously
+    // re-fires `error`; without the settled guard above that recursed until the
+    // stack overflowed and the reconnect was never scheduled.
+    const socket = this.socket;
+    this.failAttempt(1006, "error");
     try {
-      this.socket?.close();
+      socket?.close();
     } catch {
       /* already closing/closed */
     }
-    this.failAttempt(1006, "error");
   }
 
   private scheduleReconnect() {

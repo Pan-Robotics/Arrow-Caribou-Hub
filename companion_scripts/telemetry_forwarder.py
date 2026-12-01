@@ -50,7 +50,7 @@ DRONE_ID = os.getenv('DRONE_ID', 'caribou_001')
 MAVLINK_URL = os.getenv('MAVLINK_URL', 'udpin://0.0.0.0:14540')
 CAN_INTERFACE = os.getenv('CAN_INTERFACE', 'can0')
 UPDATE_RATE_HZ = float(os.getenv('UPDATE_RATE_HZ', '10'))
-UAVCAN_NODE_ID = 111  # Unique node ID for this telemetry bridge
+UAVCAN_NODE_ID = int(os.getenv('UAVCAN_NODE_ID', '111'))  # Unique node ID for this telemetry bridge
 
 # UAVCAN Node ID mapping for Caribou's 6 independent arms.
 # Each arm has a BMS node and an ESC node on the CAN bus.
@@ -72,6 +72,32 @@ ARM_ESC_NODE_IDS = {
     24: 5,  # Node 24 -> ESC 5 (bottom-left)
     25: 6,  # Node 25 -> ESC 6 (left)
 }
+
+
+def validate_uavcan_node_id(node_id):
+    """Refuse a bridge node ID that is out of range or collides with an arm's BMS/ESC node."""
+    if not 1 <= node_id <= 127:
+        raise ValueError('UAVCAN_NODE_ID must be an integer from 1 to 127')
+    if node_id in ARM_BMS_NODE_IDS or node_id in ARM_ESC_NODE_IDS:
+        raise ValueError(
+            f'UAVCAN_NODE_ID {node_id} is used by a per-arm BMS (10-15) or ESC (20-25) node; '
+            'use 111 (reserved for this forwarder)'
+        )
+    return node_id
+
+
+def uavcan_operational_mode():
+    """NodeStatus MODE_OPERATIONAL (0).
+
+    PyDroneCAN otherwise advertises MODE_INITIALIZATION forever, and ArduPilot's
+    DroneCAN DNA server treats any node that is not OPERATIONAL with health OK as
+    unhealthy: "PreArm: DroneCAN: Node 111 unhealthy!" blocks arming.
+    (Ported from Quiver Hub, Arrow-air/project-quiver#285.)
+    """
+    try:
+        return dronecan.uavcan.protocol.NodeStatus().MODE_OPERATIONAL
+    except Exception:
+        return 0
 
 
 class TelemetryForwarder:
@@ -312,7 +338,10 @@ class TelemetryForwarder:
 
         try:
             driver = SocketCAN(self.can_interface)
-            node = dronecan.node.Node(driver, node_id=UAVCAN_NODE_ID)
+            # Must advertise OPERATIONAL or the FC fails its DroneCAN prearm
+            # check for this node (see uavcan_operational_mode).
+            node = dronecan.node.Node(
+                driver, node_id=validate_uavcan_node_id(UAVCAN_NODE_ID), mode=uavcan_operational_mode())
 
             node_info = dronecan.uavcan.protocol.GetNodeInfo.Response()
             node_info.name = "caribou_telemetry_bridge"
