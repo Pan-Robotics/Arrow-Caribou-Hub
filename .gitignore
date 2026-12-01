@@ -119,3 +119,12 @@ __pycache__/
 
 # Release artifacts (built by scripts/package-release.mjs)
 release/
+
+# Windows launcher, compiled locally by `pnpm app:install` / `pnpm app:exe`
+/CaribouHub.exe
+
+# Companion runtime artifacts (generated on the target computer)
+*.py[cod]
+companion_scripts/forwarder.env
+companion_scripts/go2rtc.yaml
+companion_scripts/firmware_puller.param

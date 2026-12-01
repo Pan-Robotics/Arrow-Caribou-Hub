@@ -1,0 +1,76 @@
+# Caribou companion configuration template (defaults for the drone-side stacks
+# the Hub ships in companion_scripts/, e.g. mission_planner.py).
+#
+# On a Caribou System Unit (CSU) these values are only DEFAULTS: each systemd
+# unit loads ~/caribou-csu.env (DRONE_ID, API_KEY) and its own per-stack env
+# file (e.g. ~/caribou-mission.env), and process environment always wins over
+# this file. Values are literal systemd EnvironmentFile assignments; no shell
+# expansion occurs.
+
+# Network plan (CSU: Pixhawk 6X on eth0, static 192.168.144.0/24)
+NETWORK_SUBNET=192.168.144.0/24
+COMPANION_IP=192.168.144.15
+FC_IP=192.168.144.10
+ANDROID_GCS_IP=192.168.144.20
+PAYLOAD_IP_START=192.168.144.100
+PAYLOAD_IP_END=192.168.144.199
+# Optional RTSP camera (only validated as an address; any RTSP source works).
+SIYI_CAMERA_IP=192.168.144.25
+
+# Hub identity and authentication. HUB_URL and WEB_SERVER_URL are synchronized
+# when changed with companion_config.py set. Use the Hub's tailnet address
+# (Drone Configuration -> Hub Base URL).
+HUB_URL=
+WEB_SERVER_URL=
+DRONE_ID=caribou_001
+API_KEY=
+
+# Flight controller connectivity. Each service needs its own MAVLink endpoint:
+#   csu.service        udpin://0.0.0.0:14540  (NET_P1_*)
+#   logs-ota.service   udpin://0.0.0.0:14550  (NET_P2_*)
+#   mission-planner    udpin://0.0.0.0:14560  (NET_P3_*)
+FC_WEBSERVER_PORT=8080
+FC_MAVLINK_TCP_PORT=5760
+# FC_WEBSERVER_URL=http://FC_IP:FC_WEBSERVER_PORT
+# FC_TCP_URL=tcp://FC_IP:FC_MAVLINK_TCP_PORT
+FC_CONNECTION=udpin://0.0.0.0:14550
+# Mission Planner service (mission-planner.service): its own MAVLink link to
+# the FC. Blank falls back to FC_CONNECTION, which only works if no other
+# service holds that link.
+MISSION_FC_CONNECTION=udpin://0.0.0.0:14560
+MISSION_POLL_INTERVAL=1
+MAVLINK_BIND_IP=0.0.0.0
+MAVLINK_UDP_PORT=14540
+# MAVLINK_URL=udpin://MAVLINK_BIND_IP:MAVLINK_UDP_PORT
+
+# Camera streaming (go2rtc + optional Tailscale Funnel)
+SIYI_SDK_PORT=37260
+SIYI_RTSP_PORT=8554
+GO2RTC_API_HOST=127.0.0.1
+GO2RTC_API_PORT=1984
+GO2RTC_WEBRTC_PORT=8555
+TAILSCALE_FUNNEL_PORT=443
+
+# Firmware puller (FC HTTP pull from the CSU on this port)
+FIRMWARE_SERVER_PORT=8070
+
+# HubLink (served by csu.service on the CSU; hublink_service.py is the
+# reference/demo implementation).
+STREAM_HOST=0.0.0.0
+STREAM_PORT=8765
+LEASE_TTL_MS=30000
+
+# Service operation
+CAN_INTERFACE=can0
+# DroneCAN node IDs on Caribou: per-arm BMS 10-15 (can1), per-arm ESCs 20-25
+# (can0), 111 = the Hub's telemetry_forwarder.py when it is used at all.
+ENABLE_UAVCAN=false
+UAVCAN_NODE_ID=111
+UPDATE_RATE_HZ=10
+POLL_INTERVAL=5
+DIAGNOSTICS_INTERVAL=10
+LOG_STORE_DIR=/var/lib/caribou/fc_logs
+NO_FC=false
+# Plain HTTP is accepted only to a private/tailnet Hub address (*.ts.net,
+# 100.64.0.0/10, RFC 1918) and only with this set (WireGuard encrypts the path).
+ALLOW_INSECURE_HUB=false

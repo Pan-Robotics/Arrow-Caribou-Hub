@@ -15,5 +15,12 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["server/**/*.test.ts", "server/**/*.spec.ts"],
+    // The companion-* suites exercise the drone side (bash installers, the
+    // drone's Python services) and need a Linux userland; they run on Linux
+    // (and in the Linux release job) whatever OS the Hub runs on.
+    exclude:
+      process.platform === "win32"
+        ? ["**/node_modules/**", "server/companion-*.test.ts"]
+        : ["**/node_modules/**"],
   },
 });

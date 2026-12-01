@@ -1,0 +1,8 @@
+# Mission Planner service (mission_planner.py), installed into its own venv by
+# install_mission_planner.sh so it never changes the CSU venv's MAVSDK.
+# mavsdk >= 4 is the native API and is NOT compatible with this service.
+mavsdk==3.17.4
+grpcio==1.85.0
+protobuf==7.36.2
+aiohttp==3.14.5
+requests==2.34.2
